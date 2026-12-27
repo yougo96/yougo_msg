@@ -125,6 +125,11 @@ Chaque compte ouvert prend 100 à 400 Mo.
 - Clic droit → **Veille après 10 min** : la page se ferme 10 min après l'avoir quittée.
 - Elle se recharge quand je reviens dessus.
 - En veille : pas de notifications, pas de compteur.
+- Clic droit → **Veille avec relève** : en plus, la page se rouvre cachée toutes les 15 min, lit les non-lus, me prévient, puis se referme.
+  - Le compteur reste affiché. Rien n'est marqué lu.
+  - La notification arrive en retard, sans le texte du message. Un appel est raté.
+  - Pas de nouvelle notification si la discussion était déjà non lue (WhatsApp, SMS : le compteur compte les discussions).
+  - Pour les comptes peu urgents (Snapchat, Instagram…).
 - Jamais le compte affiché, ni un appel en cours.
 - Un compte resté sur sa page de connexion se met en veille seul.
 

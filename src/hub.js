@@ -2,7 +2,8 @@
 const { BrowserWindow, Menu, app, dialog, nativeImage, screen, shell } = require('electron');
 const path = require('node:path');
 const { resolveAccounts, newAccountId, moveAccount, placeAccount } = require('./accounts');
-const { summarize, badgeText } = require('./unread');
+const { SETTLE_DELAY } = require('./policy');
+const { hasRisen, summarize, badgeText } = require('./unread');
 const { Notifier } = require('./notifications');
 const views = require('./views');
 const autostart = require('./autostart');
@@ -24,8 +25,6 @@ const SIDEBAR_PRELOAD = path.join(__dirname, 'preload', 'sidebar.js');
 const APP_ICON = path.join(ASSETS, process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 // Une vue en erreur est masquée : la barre latérale affiche à sa place l'état et un bouton « Réessayer ».
 const HIDDEN_STATUSES = new Set(['offline', 'crashed']);
-// Après un chargement, la page met du temps à afficher ses non-lus : une hausse pendant ce délai n'est pas un nouveau message.
-const SETTLE_DELAY = 60e3;
 
 // « Jusqu'à demain 8 h » choisi en pleine nuit vise ce matin, pas le lendemain.
 function nextMorning(now = new Date()) {
@@ -354,12 +353,20 @@ class Hub {
     this.updateIndicators();
   }
 
-  // Sans veille, le compte se recharge tout de suite pour recevoir à nouveau ses messages.
-  toggleSleep(id) {
+  // mode : true (veille simple) ou 'relay' (avec relève). Rechoisir le mode actif l'enlève : le compte se recharge
+  // alors tout de suite pour recevoir à nouveau ses messages.
+  toggleSleep(id, mode = true) {
     const account = this.account(id);
     if (!account) return;
-    this.updateStored(id, { sleep: !account.sleep });
-    if (account.sleep) views.wake(this, id);
+    const sleep = account.sleep === mode ? undefined : mode;
+    this.updateStored(id, { sleep });
+    const rt = this.rt(id);
+    if (!sleep) views.ensureLoaded(this, id);
+    else if (rt.relay) views.sleep(this, id);
+    // Déjà en veille : on repart sans compteur, et une relève choisie est due tout de suite.
+    else if (rt.status === 'asleep') views.createAsleep(this, id, { loggedOut: rt.loggedOut });
+    this.updateIndicators();
+    this.pushState();
   }
 
   // ---------------------------------------------------------------- ne pas déranger
@@ -426,7 +433,7 @@ class Hub {
     const wc = this.views.get(id)?.webContents;
     if (!account || !wc || wc.isDestroyed()) return;
     const onScreen = id === this.prefs.activeId && this.win?.isVisible() && !this.win.isMinimized();
-    const silence = (account.muted || this.dndActive()) && !onScreen;
+    const silence = (account.muted || this.dndActive() || this.rt(id)?.relay) && !onScreen;
     if (!silence) wc.setAudioMuted(false);
     else if (!wc.isAudioMuted() && !wc.isCurrentlyAudible()) wc.setAudioMuted(true);
   }
@@ -441,17 +448,22 @@ class Hub {
     const account = this.account(id);
     const rt = this.rt(id);
     if (!account || !rt) return;
+    // Relève : le compteur d'avant reste affiché, celui de la page n'est retenu qu'à la fin (views.endRelay).
+    if (rt.relay) return void (rt.relay.changedAt = Date.now());
     rt.unread = { count: next.count, dot: next.dot, source: next.source };
     if (previous.count !== null && next.count !== null && next.count !== previous.count) {
       this.log('info', `${id} : ${previous.count} → ${next.count} non lus (${next.source})`);
     }
-    const rose = previous.count !== null && ((next.count ?? 0) > (previous.count ?? 0) || (next.dot && !previous.dot && !previous.count && !account.service.unread?.quietDot));
-    if (rose && rt.loadedAt && Date.now() - rt.loadedAt > SETTLE_DELAY) {
-      this.notifier.onUnreadRise(account, next);
-      if (!account.muted && !this.dndActive() && this.win?.isVisible() && !this.win.isFocused()) this.win.flashFrame(true);
-    }
+    // Une hausse juste après un chargement n'est pas un nouveau message.
+    if (rt.loadedAt && Date.now() - rt.loadedAt > SETTLE_DELAY) this.announceRise(account, next, previous);
     this.updateIndicators();
     this.pushState();
+  }
+
+  announceRise(account, next, previous) {
+    if (!hasRisen(previous, next, account.service.unread?.quietDot)) return;
+    this.notifier.onUnreadRise(account, next);
+    if (!account.muted && !this.dndActive() && this.win?.isVisible() && !this.win.isFocused()) this.win.flashFrame(true);
   }
 
   summary() {
@@ -555,13 +567,14 @@ class Hub {
     const rt = this.rt(id);
     const status = views.displayStatus(rt);
     const statusLabel = { login: 'Connexion requise', offline: 'Hors ligne', crashed: 'Page plantée', unresponsive: 'Ne répond plus', waiting: 'En attente de chargement', asleep: 'En veille' }[status];
-    const live = this.views.has(id); // en veille, il n'y a pas de page
+    const live = this.views.has(id) && !rt.relay; // en veille, il n'y a pas de page
     Menu.buildFromTemplate([
       { label: account.name, enabled: false },
       ...(statusLabel ? [{ label: statusLabel, enabled: false }] : []),
       { type: 'separator' },
       { label: 'Notifications', type: 'checkbox', checked: !account.muted, click: () => this.toggleMuted(id) },
-      { label: 'Veille après 10 min (libère la mémoire, sans notifications)', type: 'checkbox', checked: Boolean(account.sleep), click: () => this.toggleSleep(id) },
+      { label: 'Veille après 10 min (libère la mémoire, sans notifications)', type: 'checkbox', checked: account.sleep === true, click: () => this.toggleSleep(id) },
+      { label: 'Veille avec relève (libère la mémoire, notifications toutes les 15 min)', type: 'checkbox', checked: account.sleep === 'relay', click: () => this.toggleSleep(id, 'relay') },
       { label: 'Recharger', enabled: live, click: () => views.reload(this, id) },
       { label: "Revenir à l'accueil", enabled: live, click: () => views.home(this, id) },
       { type: 'separator' },

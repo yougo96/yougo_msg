@@ -58,7 +58,8 @@ class Notifier {
     rt.stats.page += 1;
     rt.stats.lastAt = Date.now();
     this.cancelFallback(account.id);
-    if (!this.allowed(account)) {
+    // Relève : la page se referme aussitôt, son clic serait perdu. La hausse du compteur préviendra, une seule fois.
+    if (rt.relay || !this.allowed(account)) {
       rt.stats.suppressed += 1;
       return;
     }

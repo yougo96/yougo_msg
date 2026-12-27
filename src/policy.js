@@ -94,6 +94,29 @@ function shouldSleep({ enabled, loggedOut, active, busy, leftAt }, now = Date.no
   return now - leftAt >= SLEEP_AFTER;
 }
 
+// Après un chargement, la page met du temps à afficher ses non-lus : d'ici là, un « 0 » ne veut rien dire.
+const SETTLE_DELAY = 60e3;
+
+// Relève : un compte en veille réglé pour rouvre sa page, masquée, le temps de lire son compteur.
+const RELAY_EVERY = 15 * 60e3;
+const RELAY_STABLE = 10e3;
+const RELAY_MAX = 3 * 60e3;
+
+// Le compte à relever maintenant : celui qui dort depuis le plus longtemps, ou null.
+function nextRelay(accounts, now = Date.now()) {
+  const due = accounts.filter(({ enabled, asleepAt }) => enabled && now - asleepAt >= RELAY_EVERY);
+  return due.sort((a, b) => a.asleepAt - b.asleepAt)[0]?.id ?? null;
+}
+
+// 'wait', 'done' ou 'failed'. Une hausse stable se croit vite ; un compteur égal ou plus bas peut venir d'une page
+// pas encore prête. L'échec passe d'abord : après une mise en veille du PC, les délais sont écoulés sans que la
+// page ait travaillé.
+function relayOutcome({ ready, known, risen, startedAt, loadedAt, changedAt }, now = Date.now()) {
+  if (now - startedAt >= RELAY_MAX) return 'failed';
+  if (!ready || !known) return 'wait';
+  return now - loadedAt >= SETTLE_DELAY || (risen && now - changedAt >= RELAY_STABLE) ? 'done' : 'wait';
+}
+
 module.exports = {
   hostMatches,
   unwrapLink,
@@ -104,4 +127,10 @@ module.exports = {
   ALLOWED_PERMISSIONS,
   shouldSleep,
   SLEEP_AFTER,
+  SETTLE_DELAY,
+  nextRelay,
+  relayOutcome,
+  RELAY_EVERY,
+  RELAY_STABLE,
+  RELAY_MAX,
 };

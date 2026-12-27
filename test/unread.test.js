@@ -1,6 +1,6 @@
 const { test, mock } = require('node:test');
 const assert = require('node:assert/strict');
-const { UnreadTracker, parseTitle, summarize, sanitizeBadge, sanitizePageResult, DECREASE_DELAY } = require('../src/unread');
+const { UnreadTracker, parseTitle, summarize, sanitizeBadge, sanitizePageResult, hasRisen, DECREASE_DELAY } = require('../src/unread');
 const CATALOG = require('../src/services');
 
 const discord = CATALOG.find((service) => service.id === 'discord').unread.title;
@@ -103,4 +103,15 @@ test('total : comptes coupés exclus, pastille seulement sans nombre', () => {
     { count: 2, dot: false },
   );
   assert.deepEqual(summarize([{ unread: { count: 0, dot: true } }, { unread: { count: 3, dot: true }, muted: true }]), { count: 0, dot: true });
+});
+
+test('hausse : un nouveau message, jamais depuis un compteur inconnu', () => {
+  const at = (count, dot = false) => ({ count, dot });
+  assert.ok(hasRisen(at(2), at(3)));
+  assert.ok(hasRisen(at(0), at(0, true)), 'pastille sans nombre');
+  assert.ok(!hasRisen(at(0), at(0, true), true), 'pastille discrète (quietDot)');
+  assert.ok(!hasRisen(at(null), at(3)));
+  assert.ok(!hasRisen(at(3), at(0)));
+  assert.ok(!hasRisen(at(3), at(3)));
+  assert.ok(!hasRisen(at(2), at(0, true)), 'mentions lues, il reste une pastille');
 });

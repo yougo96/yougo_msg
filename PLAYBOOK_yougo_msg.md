@@ -36,6 +36,7 @@ Le code de ce dépôt sert de référence. Voici ce qu'il ne faut pas avoir à r
   - il embarque le même Chromium sous Windows et Linux ;
   - il gère proprement plusieurs vues avec des sessions isolées ;
   - Tauri n'est pas encore mûr pour ça, surtout sous Linux. À revoir si ça change.
+  - GPUI (Rust) écarté le 27/12/2026 : pas de page web sous Linux/Wayland, et il ne remplacerait que ~90 Mo sur ~2 Go. La mémoire est dans les pages.
 - **Une session isolée par compte** : les connexions sont conservées et les comptes multiples ne coûtent rien.
 - **Un service masqué ne marque pas les messages comme lus**, à condition de masquer sa vue, pas de la recouvrir.
 - **Les compteurs de non-lus** se lisent dans le titre des pages pour la plupart des services. Il faudra un cas particulier pour les autres.
@@ -45,6 +46,7 @@ Le code de ce dépôt sert de référence. Voici ce qu'il ne faut pas avoir à r
 - **Sous Linux**, deux points à surveiller :
   - les sessions dépendent du trousseau de mots de passe du système ;
   - l'icône près de l'horloge dépend du bureau.
+- **La mémoire se gagne en fermant des pages.** Mesuré le 27/12/2026 : réglages du process graphique, WebGL ou WebGPU coupés, V8 économe, cache d'images réduit, purge des pages masquées : rien ou presque (moins de 30 Mo sur 1,3 Go, pages déconnectées).
 - **Electron embarque Chromium** : sans mises à jour automatiques, il faut le mettre à jour régulièrement.
 
 ## Questions ouvertes

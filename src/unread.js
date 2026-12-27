@@ -39,6 +39,9 @@ function sanitizeBadge(value) {
 }
 
 const same = (a, b) => a.count === b.count && a.dot === b.dot;
+// Une vraie hausse, donc un nouveau message. Compteur d'avant inconnu : on ne peut pas le dire.
+const hasRisen = (previous, next, quietDot = false) =>
+  previous.count !== null && ((next.count ?? 0) > previous.count || (next.dot && !previous.dot && !previous.count && !quietDot));
 const lower = (next, current) => (next.count ?? 0) < (current.count ?? 0) || (current.dot && !next.dot && !next.count);
 
 class UnreadTracker {
@@ -138,4 +141,4 @@ function summarize(entries) {
 
 const badgeText = (count) => (count > 99 ? '99+' : String(count));
 
-module.exports = { UnreadTracker, parseTitle, parseFavicon, sanitizePageResult, sanitizeBadge, summarize, badgeText, DEFAULT_TITLE_RULES, DECREASE_DELAY };
+module.exports = { UnreadTracker, parseTitle, parseFavicon, sanitizePageResult, sanitizeBadge, hasRisen, summarize, badgeText, DEFAULT_TITLE_RULES, DECREASE_DELAY };

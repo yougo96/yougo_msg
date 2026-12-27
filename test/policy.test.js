@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { hostMatches, unwrapLink, navigationDecision, popupDecision, permissionAllowed, canOpenExternally, shouldSleep, SLEEP_AFTER } = require('../src/policy');
+const { hostMatches, unwrapLink, navigationDecision, popupDecision, permissionAllowed, canOpenExternally, shouldSleep, SLEEP_AFTER, SETTLE_DELAY, nextRelay, relayOutcome, RELAY_EVERY, RELAY_STABLE, RELAY_MAX } = require('../src/policy');
 const CATALOG = require('../src/services');
 
 const service = (id) => CATALOG.find((entry) => entry.id === id);
@@ -70,4 +70,28 @@ test('veille : compte quitté depuis 10 min, réglé pour ou en attente de conne
   assert.ok(!shouldSleep({ ...left, enabled: true, loggedOut: false, leftAt: now - SLEEP_AFTER + 1000 }, now), 'quitté trop récemment');
   assert.ok(!shouldSleep({ ...left, enabled: true, loggedOut: false, active: true }, now), 'compte affiché');
   assert.ok(!shouldSleep({ ...left, enabled: true, loggedOut: true, busy: true }, now), 'appel ou son en cours');
+});
+
+test('relève : le compte endormi depuis le plus longtemps, une fois les 15 min passées', () => {
+  const now = 1e12;
+  const due = now - RELAY_EVERY;
+  assert.equal(nextRelay([{ id: 'a', enabled: true, asleepAt: due + 1000 }], now), null);
+  assert.equal(nextRelay([{ id: 'a', enabled: true, asleepAt: due }, { id: 'b', enabled: true, asleepAt: due - 1000 }], now), 'b');
+  assert.equal(nextRelay([{ id: 'a', enabled: true, asleepAt: due }, { id: 'jamais', enabled: true, asleepAt: 0 }], now), 'jamais');
+  assert.equal(nextRelay([{ id: 'a', enabled: false, asleepAt: 0 }], now), null);
+  assert.equal(nextRelay([], now), null);
+});
+
+test('relève : une hausse stable suffit, un compteur égal ou plus bas attend que la page soit posée', () => {
+  const now = 1e12;
+  const relay = { ready: true, known: true, risen: false, startedAt: now - SETTLE_DELAY - 5000, loadedAt: now - SETTLE_DELAY, changedAt: now - RELAY_STABLE };
+  const early = { ...relay, loadedAt: now - 20e3 };
+  assert.equal(relayOutcome(relay, now), 'done');
+  assert.equal(relayOutcome(early, now), 'wait', 'un 0 lu trop tôt peut venir d’une page pas prête');
+  assert.equal(relayOutcome({ ...early, risen: true }, now), 'done');
+  assert.equal(relayOutcome({ ...early, risen: true, changedAt: now - RELAY_STABLE + 1000 }, now), 'wait', 'hausse trop récente');
+  assert.equal(relayOutcome({ ...relay, known: false }, now), 'wait');
+  assert.equal(relayOutcome({ ...relay, ready: false }, now), 'wait');
+  assert.equal(relayOutcome({ ...relay, ready: false, startedAt: now - RELAY_MAX }, now), 'failed');
+  assert.equal(relayOutcome({ ...relay, startedAt: now - 3600e3 }, now), 'failed', 'PC mis en veille pendant la relève');
 });

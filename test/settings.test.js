@@ -20,7 +20,7 @@ test('réglages abîmés ou farfelus : normalisés sans planter', () => {
   const settings = normalize(
     {
       version: 2,
-      accounts: [{ id: 'whatsapp', service: 'whatsapp', zoom: 99, name: '  Pro  ', sleep: true }, { id: 'whatsapp', service: 'whatsapp' }, { id: '../evil', service: 'x' }, 'n/a', { id: 'oldie', service: 'icq', sleep: 'oui' }],
+      accounts: [{ id: 'whatsapp', service: 'whatsapp', zoom: 99, name: '  Pro  ', sleep: true }, { id: 'whatsapp', service: 'whatsapp' }, { id: '../evil', service: 'x' }, 'n/a', { id: 'snapchat', service: 'snapchat', sleep: 'relay' }, { id: 'oldie', service: 'icq', sleep: 'oui' }],
       muted: 'oui',
       dnd: 'yes',
       discreet: 'oui',
@@ -31,6 +31,7 @@ test('réglages abîmés ou farfelus : normalisés sans planter', () => {
   );
   assert.deepEqual(settings.accounts, [
     { id: 'whatsapp', service: 'whatsapp', name: 'Pro', sleep: true, zoom: 5 },
+    { id: 'snapchat', service: 'snapchat', sleep: 'relay' },
     { id: 'oldie', service: 'icq' }, // messagerie retirée du catalogue : gardée, pas affichée
   ]);
   assert.equal(settings.dnd, false);

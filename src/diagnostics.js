@@ -50,9 +50,11 @@ function memory(hub) {
     }
     perAccount.set(account.id, { mb: Math.round(total / 1024), cpu: Math.round(cpu * 10) / 10, processes: pids.size });
   }
+  // Reste : la barre latérale, les petites fenêtres de l'app, et les service workers qui ont leur propre processus.
+  const windows = new Map(BrowserWindow.getAllWindows().map((window) => [window.webContents.getOSProcessId(), window === hub.win ? 'Barre latérale' : "Fenêtre de l'app"]));
   const shared = [...metrics.values()]
     .filter((metric) => !claimed.has(metric.pid))
-    .map((metric) => ({ name: metric.name || metric.type, mb: Math.round(kb(metric) / 1024) }));
+    .map((metric) => ({ name: metric.type === 'Tab' ? (windows.get(metric.pid) ?? 'Service worker') : metric.name || metric.type, mb: Math.round(kb(metric) / 1024) }));
   const totalMb = [...perAccount.values()].reduce((sum, entry) => sum + entry.mb, 0) + shared.reduce((sum, entry) => sum + entry.mb, 0);
   return { perAccount, shared, totalMb, kind: process.platform === 'win32' ? 'privée' : 'résidente' };
 }
@@ -118,7 +120,8 @@ function startMemoryLog(hub) {
     try {
       const mem = memory(hub);
       const parts = hub.accounts.map((account) => `${account.id}=${mem.perAccount.get(account.id)?.mb ?? 0}`);
-      hub.log('info', `mémoire ${mem.kind} totale=${mem.totalMb} Mo ${parts.join(' ')}`);
+      const shared = mem.shared.map(({ name, mb }) => `${name}=${mb}`);
+      hub.log('info', `mémoire ${mem.kind} totale=${mem.totalMb} Mo ${parts.join(' ')} | ${shared.join(', ')}`);
     } catch {}
   };
   setTimeout(record, 5 * 60e3);

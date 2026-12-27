@@ -20,7 +20,7 @@ shell.openExternal = async (url) => void opened.push(url);
 const { getHub } = require('../src/main.js');
 const views = require('../src/views.js');
 const updates = require('../src/updates.js');
-const { SLEEP_AFTER } = require('../src/policy.js');
+const { SLEEP_AFTER, SETTLE_DELAY, RELAY_STABLE, RELAY_MAX } = require('../src/policy.js');
 
 const results = [];
 const check = (name, ok, detail = '') => {
@@ -216,6 +216,75 @@ async function run() {
   check('veille : réveil à l’ouverture du compte, page visible et préchargement en place', woken && awake.visibility === 'visible' && awake.shim, awake);
   hub.toggleSleep('messenger');
   hub.select(ids[3]);
+
+  // Veille avec relève : le compteur reste affiché, la page se rouvre masquée le temps de le relire, puis se referme.
+  // Minuteries de l'app comprises : relayTick peut aussi passer tout seul, les vérifications le supportent.
+  const relayId = 'whatsapp';
+  const relayRt = () => hub.rt(relayId);
+  const relayStatus = () => hub.snapshot().accounts.find((account) => account.id === relayId).status;
+  const announced = [];
+  hub.notifier.show = (account, options) => announced.push({ account: account.id, title: options.title, body: options.body });
+  await page(hub, relayId, `document.title = '(1) Test'; 1`);
+  await waitFor(() => relayRt().unread.count === 1, 5000);
+  hub.toggleSleep(relayId, 'relay');
+  relayRt().leftAt = leftLongAgo;
+  views.sleepIdle(hub);
+  check('relève : en veille, compteur gardé', !hub.views.has(relayId) && relayStatus() === 'asleep' && relayRt().unread.count === 1, { statut: relayStatus(), unread: relayRt().unread });
+
+  views.relayTick(hub);
+  check('relève : pas avant 15 min', !hub.views.has(relayId));
+  const startRelay = async () => {
+    relayRt().asleepAt = 0;
+    views.relayTick(hub);
+    return waitFor(() => relayRt().relay && relayRt().status === 'ready', 30000);
+  };
+  const relayed1 = await startRelay();
+  const during = await page(hub, relayId, 'document.visibilityState');
+  check('relève : page rouverte masquée et muette, rien ne change à l’écran', relayed1 && during === 'hidden' && relayStatus() === 'asleep' && relayRt().unread.count === 1 && hub.prefs.activeId === ids[3] && hub.views.get(relayId).webContents.isAudioMuted(), { visibilite: during, statut: relayStatus(), unread: relayRt().unread });
+  const openedBefore = opened.length;
+  await page(hub, relayId, `new Notification('Ancien message'); window.open('https://example.org/releve'); document.title = '(3) Test'; 1`);
+  await waitFor(() => relayRt().tracker.state.count === 3, 5000);
+  relayRt().relay.changedAt = Date.now() - RELAY_STABLE;
+  views.relayTick(hub);
+  await waitFor(() => announced.length > 0, 8000);
+  await sleep(1000);
+  check(
+    'relève : hausse -> page refermée, compteur à jour, une seule notification, navigateur jamais ouvert',
+    !hub.views.has(relayId) && relayRt().unread.count === 3 && announced.length === 1 && announced[0].title === 'WhatsApp · Nouveau message' && announced[0].body === '3 non lus' && opened.length === openedBefore,
+    { unread: relayRt().unread, announced, statut: relayStatus() },
+  );
+
+  // Page d'erreur du site (« 502 Bad Gateway », sans compteur) : jamais lue comme « 0 non lu ».
+  await startRelay();
+  relayRt().httpError = true;
+  relayRt().loadedAt = Date.now() - SETTLE_DELAY;
+  views.relayTick(hub);
+  check('relève : une page d’erreur ne remet pas le compteur à zéro', Boolean(relayRt().relay) && relayRt().unread.count === 3, relayRt().unread);
+
+  // Échec : l'ancien compteur reste, le compte se signale.
+  relayRt().relay.startedAt = Date.now() - RELAY_MAX;
+  views.relayTick(hub);
+  check('relève ratée : compteur gardé, compte signalé, nouvel essai dû', !hub.views.has(relayId) && relayRt().unread.count === 3 && relayStatus() === 'offline' && relayRt().asleepAt === 0, { unread: relayRt().unread, statut: relayStatus() });
+
+  // Compte ouvert en pleine relève : la même page, sans rechargement, que la relève ne ferme plus.
+  await startRelay();
+  const relayPage = hub.views.get(relayId).webContents.id;
+  hub.select(relayId);
+  await sleep(300);
+  views.relayTick(hub);
+  const adopted = await page(hub, relayId, 'document.visibilityState');
+  check('relève : compte ouvert entre-temps -> même page, affichée, plus de relève', hub.views.get(relayId)?.webContents.id === relayPage && adopted === 'visible' && relayRt().relay === null && relayStatus() === 'ready', { visibilite: adopted, statut: relayStatus() });
+  hub.select(ids[3]);
+
+  // Veille simple choisie en pleine relève : la page se ferme tout de suite, sans compteur ni notification.
+  relayRt().leftAt = leftLongAgo;
+  views.sleepIdle(hub);
+  await startRelay();
+  hub.toggleSleep(relayId);
+  check('relève : veille simple choisie entre-temps -> page fermée, compteur oublié', !hub.views.has(relayId) && relayRt().unread.count === null && relayStatus() === 'asleep' && announced.length === 1, { unread: relayRt().unread, statut: relayStatus() });
+  hub.toggleSleep(relayId);
+  await waitFor(() => relayRt().status === 'ready', 30000);
+  hub.notifier.show = realShow;
 
   // Mise à jour : la vraie mécanique d'electron-updater, contre un serveur local qui annonce une version 99.0.0
   // (faux installeur, jamais lancé). Le cache de téléchargement est dans le profil de test (run-smoke.js).
